@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ball Fight - Grand Update</title>
+<style>
+body { margin: 0; background-color: #f5f6fa; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: 'Malgun Gothic', sans-serif; }
+#gameContainer { position: relative; text-align: center; }
+canvas { border: 4px solid #333; background-color: #ffffff; display: block; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+#menuOverlay { position: absolute; top: 0; left: 0; width: 600px; height: 700px; background-color: rgba(255, 255, 255, 0.96); display: flex; flex-direction: column; justify-content: center; align-items: center; box-sizing: border-box; padding: 20px; }
+h1 { color: #222; margin-bottom: 40px; text-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+.selection-box { display: flex; justify-content: space-around; width: 100%; margin-bottom: 30px; }
+.team-select { background: #f8f9fa; border: 2px solid #ddd; border-radius: 10px; padding: 15px; width: 45%; }
+.team-select.red { border-color: #ff4757; }
+.team-select.blue { border-color: #1e90ff; }
+select { width: 100%; padding: 10px; font-size: 14px; background: #fff; border: 1px solid #ccc; border-radius: 5px; margin-top: 10px; cursor: pointer; }
+#startBtn { padding: 15px 50px; font-size: 24px; font-weight: bold; color: #fff; background-color: #2ed573; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 15px rgba(46, 213, 115, 0.4); transition: 0.2s; }
+#startBtn:hover { background-color: #26af5f; transform: scale(1.05); }
+</style>
+</head>
+<body>
+<div id="gameContainer">
+<canvas id="gameCanvas" width="600" height="700"></canvas>
+<div id="menuOverlay">
+    <h1>BALL FIGHT</h1>
+    <div class="selection-box">
+        <div class="team-select red">
+            <h3 style="color: #ff4757; margin: 0;">RED TEAM</h3>
+            <select id="redCharSelect">
+                <option value="boxer">복서 마스터</option>
+                <option value="dash">대시 마스터</option>
+                <option value="void">보이드 마스터</option>
+                <option value="sword">소드 마스터</option>
+                <option value="slash">슬래시 마스터</option>
+                <option value="laser">레이저 마스터</option>
+                <option value="awaken">어웨이큰 마스터</option>
+                <option value="frost">프로스트 마스터 (리워크)</option>
+                <option value="ghost">고스트 마스터 (리워크)</option>
+                <option value="gravity">그래비티 마스터 (리워크)</option>
+                <option value="time">타임 마스터 (리워크)</option>
+            </select>
+        </div>
+        <div class="team-select blue">
+            <h3 style="color: #1e90ff; margin: 0;">BLUE TEAM</h3>
+            <select id="blueCharSelect">
+                <option value="boxer">복서 마스터</option>
+                <option value="dash">대시 마스터</option>
+                <option value="void">보이드 마스터</option>
+                <option value="sword">소드 마스터</option>
+                <option value="slash">슬래시 마스터</option>
+                <option value="laser">레이저 마스터</option>
+                <option value="awaken">어웨이큰 마스터</option>
+                <option value="frost">프로스트 마스터 (리워크)</option>
+                <option value="ghost">고스트 마스터 (리워크)</option>
+                <option value="gravity">그래비티 마스터 (리워크)</option>
+                <option value="time">타임 마스터 (리워크)</option>
+            </select>
+        </div>
+    </div>
+    <button id="startBtn" onclick="startGame()">게임 시작</button>
+</div>
+</div>
+
+<script>
+// =============== 전역 변수 및 게임 설정 ==========
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const menuOverlay = document.getElementById('menuOverlay');
+const startBtn = document.getElementById('startBtn');
+let gameActive = false;
+let isTimeStopped = false;
+let timeStopOwner = null;
+let balls = [];
+let projectiles = [];
+let blackholes = [];
+let aoeEffects = [];
+let customEffects = [];
+const teamColors = { red: '#ff4757', blue: '#1e90ff' };
+let shakeDuration = 0;
+let shakeIntensity = 0;
+let freezeFrames = 0;
+let freezeCooldownTimer = 0;
+const BALL_RADIUS = 45;
+const BASE_SPEED = 4.5; // 기본 속도 상향 업데이트
+const DASH_SPEED = 24;
+
+// =============== 유틸 함수 ==========
+function triggerShake(duration, intensity) {
+    shakeDuration = duration;
+    shakeIntensity = intensity;
+}
+
+// =============== 투사체 & 이펙트 클래스 ==========
+class NormalRedBall {
+    constructor(x, y, tx, ty, ownerTeam) {
+        this.x = x; this.y = y; this.radius = BALL_RADIUS / 2;
+        this.speed = 9; this.ownerTeam = ownerTeam;
+        this.damage = 1.5; this.active = true;
+        const angle = Math.atan2(ty - y, tx - x);
+        this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        if (this.x < -50 || this.x > canvas.width + 50 || this.y < -50 || this.y > 650) this.active = false;
+    }
+    draw() {
+        ctx.save(); ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#ff3333'; ctx.shadowColor = 'rgba(255,51,51,0.5)'; ctx.shadowBlur = 10; ctx.fill();
+        ctx.restore();
+    }
+}
+
+class EvolvingYellowPunch {
+    constructor(startX, startY, targetBall, isMustHit, customAngle = 0, damage = 7.0, ownerTeam) {
+        this.startX = startX; this.startY = startY; this.x = startX; this.y = startY;
+        this.target = targetBall; this.isMustHit = isMustHit;
+        this.damage = damage; this.ownerTeam = ownerTeam;
+        this.active = true; this.maxLife = 20; this.life = this.maxLife;
+        this.angle = isMustHit && targetBall ? (Math.atan2(targetBall.y - startY, targetBall.x - startX) + (Math.random() - 0.5) * 1.5) : customAngle;
+        this.hasDealtDamage = false;
+    }
+    update() {
+        this.life--; if (this.life <= 0) { this.active = false; return; }
+        let progress = (this.maxLife - this.life) / this.maxLife;
+        this.alpha = Math.min(1, (1 - progress) * 1.5); this.scale = Math.min(2.4, progress * 4.0);
+        const maxDistance = 140;
+        this.x = this.startX + Math.cos(this.angle) * (maxDistance * progress);
+        this.y = this.startY + Math.sin(this.angle) * (maxDistance * progress);
+        if (this.isMustHit && this.target && this.target.hp > 0 && !this.hasDealtDamage) {
+            const d = Math.sqrt((this.target.x - this.x)**2 + (this.target.y - this.y)**2);
+            if (d < this.target.radius + 20) {
+                this.target.hp = Math.max(0, this.target.hp - this.damage);
+                this.hasDealtDamage = true; triggerShake(5, 4);
+            }
+        }
+    }
+    draw() {
+        ctx.save(); ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle); ctx.scale(this.scale, this.scale);
+        ctx.globalAlpha = this.alpha; ctx.shadowColor = '#f1c40f'; ctx.shadowBlur = 25; ctx.fillStyle = '#f1c40f';
+        ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(-10, -12);
+        ctx.lineTo(-4, -4); ctx.lineTo(-15, -4); ctx.lineTo(-15, 4);
+        ctx.lineTo(-4, 4); ctx.lineTo(-10, 12); ctx.closePath(); ctx.fill();
+        ctx.restore();
+    }
+}
+
+class NormalLaser {
+    constructor(x, y, tx, ty, ownerTeam, isBigSkill = false) {
+        this.x = x; this.y = y; this.ownerTeam = ownerTeam;
+        this.damage = isBigSkill ? 7.5 : 10; this.isBigSkill = isBigSkill; this.active = true;
+        this.life = isBigSkill ? 16 : 10;
+        const angle = Math.atan2(ty - y, tx - x);
+        this.endX = x + Math.cos(angle) * 1000; this.endY = y + Math.sin(angle) * 1000;
+        const hitWidth = isBigSkill ? 24 : 6;
+        balls.forEach(ball => {
+            if (ball.hp <= 0 || ball.team === this.ownerTeam) return;
+            if (ball.type === 'boxer' && ball.boxerEvasionTimer > 0) { ball.triggerTeleportEvasion(); return; }
+            const A = -(this.endY - this.y); const B = (this.endX - this.x);
+            const C = (this.endY - this.y) * this.x - (this.endX - this.x) * this.y;
+            const dist = Math.abs(A * ball.x + B * ball.y + C) / Math.sqrt(A*A + B*B);
+            const dot = (ball.x - this.x) * (this.endX - this.x) + (ball.y - this.y) * (this.endY - this.y);
+            if (dist < ball.radius + hitWidth && dot > 0) {
+                ball.hp = Math.max(0, ball.hp - this.damage);
+                triggerShake(isBigSkill ? 14 : 5, isBigSkill ? 10 : 4);
+            }
+        });
+    }
+    update() { this.life--; if (this.life <= 0) this.active = false; }
+    draw() {
+        ctx.save(); ctx.strokeStyle = this.isBigSkill ? '#ff3838' : '#fffc45';
+        ctx.lineWidth = this.life * (this.isBigSkill ? 2.5 : 0.8);
+        ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = this.isBigSkill ? 25 : 10;
+        ctx.beginPath(); ctx.moveTo(this.x, this.y);
+        ctx.lineTo(this.endX, this.endY); ctx.stroke(); ctx.restore();
+    }
+}
+
+class ChargingThickLaser {
+    constructor(x, y, ownerTeam, creatorBall) {
+        this.ownerTeam = ownerTeam; this.creatorBall = creatorBall; this.active = true;
+        this.chargeTimer = 120; this.fireTimer = 180;
+        this.damagePerFrame = 15/180;
+    }
+    update() {
+        const enemy = balls.find(b => b.team !== this.ownerTeam);
+        this.x = this.creatorBall.x; this.y = this.creatorBall.y;
+        if (enemy) this.angle = Math.atan2(enemy.y - this.y, enemy.x - this.x);
+        if (this.chargeTimer > 0) { this.chargeTimer--; }
+        else if (this.fireTimer > 0) {
+            this.fireTimer--;
+            if (enemy && enemy.hp > 0) {
+                if (enemy.type === 'boxer' && enemy.boxerEvasionTimer > 0) {
+                    enemy.triggerTeleportEvasion();
+                } else {
+                    const endX = this.x + Math.cos(this.angle) * 1000;
+                    const endY = this.y + Math.sin(this.angle) * 1000;
+                    const hitWidth = 40;
+                    const A = -(endY - this.y); const B = (endX - this.x);
+                    const C = (endY - this.y) * this.x - (endX - this.x) * this.y;
+                    const dist = Math.abs(A * enemy.x + B * enemy.y + C) / Math.sqrt(A*A + B*B);
+                    const dot = (enemy.x - this.x) * (endX - this.x) + (enemy.y - this.y) * (endY - this.y);
+                    if (dist < enemy.radius + hitWidth && dot > 0) {
+                        enemy.hp = Math.max(0, enemy.hp - this.damagePerFrame);
+                        if (this.fireTimer % 10 === 0) triggerShake(3, 2);
+                    }
+                }
+            }
+        } else { this.active = false; }
+    }
+    draw() {
+        ctx.save();
+        const endX = this.x + Math.cos(this.angle) * 1000; const endY = this.y + Math.sin(this.angle) * 1000;
+        if (this.chargeTimer > 0) {
+            ctx.strokeStyle = `rgba(255, 56, 56, ${0.3 + Math.random() * 0.5})`; ctx.lineWidth = 10 + Math.random() * 10;
+            ctx.beginPath(); ctx.moveTo(this.x, this.y);
+            ctx.lineTo(endX, endY); ctx.stroke();
+            ctx.beginPath(); ctx.arc(this.x, this.y, 30 - (this.chargeTimer/120)*20, 0, Math.PI*2); ctx.fillStyle = '#ff3838'; ctx.fill();
+        } else {
+            ctx.strokeStyle = '#ff3838'; ctx.lineWidth = 50 + Math.random() * 10;
+            ctx.shadowColor = '#ff0000'; ctx.shadowBlur = 30;
+            ctx.beginPath(); ctx.moveTo(this.x, this.y);
+            ctx.lineTo(endX, endY); ctx.stroke();
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 20;
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+}
+
+// ========== 신규 / 리워크 캐릭터 전용 스킬 객체 ==========
+class GiantIceShard {
+    constructor(x, y, tx, ty, ownerTeam) {
+        this.x = x; this.y = y; this.active = true; this.ownerTeam = ownerTeam;
+        this.speed = 15; this.damage = 20; this.radius = 25;
+        this.angle = Math.atan2(ty - y, tx - x);
+        this.vx = Math.cos(this.angle) * this.speed; this.vy = Math.sin(this.angle) * this.speed;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        if (this.x < -50 || this.x > canvas.width + 50 || this.y < -50 || this.y > 650) this.active = false;
+    }
+    draw() {
+        ctx.save(); ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        ctx.fillStyle = '#e0f7fa'; ctx.shadowColor = '#00cec9'; ctx.shadowBlur = 20;
+        ctx.beginPath(); ctx.moveTo(40, 0); ctx.lineTo(-20, -25);
+        ctx.lineTo(-20, 25); ctx.fill(); ctx.restore();
+    }
+}
+
+class IceFloor {
+    constructor(ownerTeam) {
+        this.ownerTeam = ownerTeam; this.active = true; this.life = 9 * 60; // 9초
+    }
+    update() {
+        this.life--; if (this.life <= 0) this.active = false;
+        balls.forEach(b => {
+            if (b.team !== this.ownerTeam && b.hp > 0) {
+                b.hp = Math.max(0, b.hp - (10 / 60)); // 초당 10 대미지
+                b.frostSlowTimer = 2; // 장판 안에서 계속 둔화
+            }
+        });
+    }
+    draw() {
+        ctx.save(); ctx.fillStyle = 'rgba(129, 236, 236, 0.4)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
+    }
+}
+
+class GhostFire {
+    constructor(x, y, ownerTeam) {
+        this.x = x; this.y = y; this.active = true; this.ownerTeam = ownerTeam;
+        this.speed = 5; this.damage = 5; this.life = 180;
+    }
+    update() {
+        this.life--; if(this.life <= 0) this.active = false;
+        const enemy = balls.find(b => b.team !== this.ownerTeam);
+        if(enemy) {
+            const angle = Math.atan2(enemy.y - this.y, enemy.x - this.x);
+            this.x += Math.cos(angle) * this.speed; this.y += Math.sin(angle) * this.speed;
+        }
+    }
+    draw() {
+        ctx.save(); ctx.fillStyle = '#a4b0be'; ctx.shadowColor = '#57606f'; ctx.shadowBlur = 15;
+        ctx.beginPath(); ctx.arc(this.x, this.y, 15, 0, Math.PI*2);
+        ctx.fill(); ctx.restore();
+    }
+}
+
+class PurpleSphere {
+    constructor(x, y, tx, ty, ownerTeam) {
+        this.x = x; this.y = y; this.active = true; this.ownerTeam = ownerTeam;
+        this.speed = 8; this.damage = 5; this.radius = 15;
+        this.angle = Math.atan2(ty - y, tx - x);
+        this.vx = Math.cos(this.angle) * this.speed; this.vy = Math.sin(this.angle) * this.speed;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        if (this.x < -50 || this.x > canvas.width + 50 || this.y < -50 || this.y > 650) this.active = false;
+    }
+    draw() {
+        ctx.save(); ctx.fillStyle = '#9b59b6'; ctx.shadowColor = '#8e44ad'; ctx.shadowBlur = 20;
+        ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.restore();
+    }
+}
+
+class Meteor {
+    constructor(x, targetX, targetY, ownerTeam) {
+        this.x = targetX; this.y = -200; this.targetY = targetY;
+        this.active = true; this.ownerTeam = ownerTeam;
+        this.speed = 20; this.damage = 70; this.radius = 90;
+    }
+    update() {
+        this.y += this.speed;
+        if(this.y >= this.targetY) {
+            this.active = false; triggerShake(40, 30);
+            const enemy = balls.find(b => b.team !== this.ownerTeam);
+            if(enemy && Math.abs(enemy.x - this.x) < 180 && Math.abs(enemy.y - this.y) < 180) {
+                enemy.hp = Math.max(0, enemy.hp - this.damage);
+                enemy.burnTicks = 4; enemy.burnTimer = 60; // 4초 간 화상
+            }
+        }
+    }
+    draw() {
+        ctx.save(); ctx.fillStyle = '#d35400'; ctx.shadowColor = '#e67e22'; ctx.shadowBlur = 50;
+        ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = 'rgba(211, 84, 0, 0.5)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(this.x, this.targetY, this.radius, this.radius*0.5, 0, 0, Math.PI*2); ctx.stroke();
+        ctx.restore();
+    }
+}
+
+class ChronoShooter {
+    constructor(x, y, tx, ty, ownerTeam) {
+        this.x = x; this.y = y; this.startX = x; this.startY = y;
+        this.active = true; this.ownerTeam = ownerTeam;
+        this.speed = 10; this.damage = 5; this.life = 60;
+        this.returning = false;
+        this.angle = Math.atan2(ty - y, tx - x);
+    }
+    update() {
+        this.life--;
+        if(this.life <= 0 && !this.returning) { this.returning = true; this.life = 60; }
+        if(this.life <= 0 && this.returning) { this.active = false; }
+        if(!this.returning) {
+            this.x += Math.cos(this.angle) * this.speed; this.y += Math.sin(this.angle) * this.speed;
+        } else {
+            const retAngle = Math.atan2(this.startY - this.y, this.startX - this.x);
+            this.x += Math.cos(retAngle) * this.speed; this.y += Math.sin(retAngle) * this.speed;
+        }
+    }
+    draw() {
+        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.life * 0.2);
+        ctx.strokeStyle = '#f8a5c2'; ctx.lineWidth = 4;
+        ctx.shadowColor = '#f78fb3'; ctx.shadowBlur = 10;
+        ctx.beginPath(); ctx.moveTo(-15, 0); ctx.lineTo(15, 0);
+        ctx.moveTo(0, -15); ctx.lineTo(0, 15); ctx.stroke();
+        ctx.restore();
+    }
+}
+
+// =============== 구체(Ball) 메인 클래스 ==========
+class Ball {
+    constructor(x, y, color, team, type) {
+        this.x = x; this.y = y; this.radius = BALL_RADIUS;
+        this.color = color; this.team = team;
+        this.maxHp = 250; this.hp = 250; this.type = type;
+        const angle = Math.random() * Math.PI * 2;
+        this.vx = Math.cos(angle) * BASE_SPEED; this.vy = Math.sin(angle) * BASE_SPEED;
+        this.skillTimer = 0; this.collisionImmuneTimer = 0;
+        this.normalAttackTimer = 0; this.ultStack = 0;
+        this.isChannelingUlt = false; this.knockbackTimer = 0;
+        this.startX = x; this.startY = y;
+        this.burnTicks = 0; this.burnTimer = 0;
+        this.gravityCrushTimer = 0;
+        this.isSilenced = false;
+
+        if (this.type === 'boxer') {
+            this.skillCooldown = 8 * 60; this.boxerEvasionTimer = 0;
+            this.boxerUltState = 'READY'; this.boxerUltTimer = 0;
+            this.boxerUltStrikeCount = 0;
+        } else if (this.type === 'slash') {
+            this.skillCooldown = 8 * 60; this.slashUltActive = false;
+            this.slashUltTimer = 0; this.slashUltAttackCount = 0;
+        } else if (this.type === 'laser') { this.skillCooldown = 8 * 60; this.laserUltActive = false; }
+        else if (this.type === 'sword') { this.skillCooldown = 7 * 60; this.swordAngle = 0; this.swordSpeed = 0.06; this.swordWidth = 20; this.swordLength = 90; this.swordDistance = 35; this.swordHitCooldown = 0;}
+        else if (this.type === 'dash') { this.skillCooldown = 4 * 60; this.isDashing = false; this.dashTimer = 0; this.dashUltActive = false; this.dashUltStage = 0; this.dashUltTimer = 0; this.dashUltStrikeCount = 0; }
+        else if (this.type === 'void') { this.skillCooldown = 9 * 60; }
+        else if (this.type === 'awaken') { this.skillCooldown = 6 * 60; this.awakenState = 'NORMAL'; this.awakenAnimTimer = 0; }
+        else if (this.type === 'frost') { this.skillCooldown = 10 * 60; this.frostSlowTimer = 0; }
+        else if (this.type === 'ghost') { this.skillCooldown = 7 * 60; this.ghostPhaseTimer = 0; this.isSoulExtracted = false; this.soulExtractTimer = 0; this.originalType = 'ghost'; }
+        else if (this.type === 'gravity') { this.skillCooldown = 8 * 60; }
+        else if (this.type === 'time') { this.skillCooldown = 6 * 60; }
+    }
+
+    triggerTeleportEvasion() {
+        this.x = Math.max(this.radius + 20, Math.min(canvas.width - this.radius - 20, Math.random() * canvas.width));
+        this.y = Math.max(this.radius + 20, Math.min(600 - this.radius - 20, Math.random() * 600));
+        this.collisionImmuneTimer = 10; triggerShake(4, 3);
+        customEffects.push({ type: 'imageSlash', x: this.x, y: this.y, angle: 0, life: 8 });
+        this.boxerEvasionTimer = 0; // 복서 스킬 업데이트: 피할 수 있는 개수 1개로 제한 및 스킬 종료
+    }
+
+    draw() {
+        if (this.hp <= 0) return;
+        ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        
+        if (this.type === 'ghost' && this.ghostPhaseTimer > 0) ctx.globalAlpha = 0.4;
+        
+        if (freezeFrames > 0) ctx.fillStyle = '#333333';
+        else if (this.type === 'ghost') ctx.fillStyle = '#2d3436';
+        else if (this.type === 'frost') ctx.fillStyle = '#00cec9';
+        else if (this.type === 'time') ctx.fillStyle = '#f368e0';
+        else if (this.type === 'gravity') ctx.fillStyle = '#341f97';
+        else if (this.type === 'dash' && (this.isDashing || this.dashUltActive)) ctx.fillStyle = '#ff9f43';
+        else if (this.type === 'void') ctx.fillStyle = '#4a148c';
+        else if (this.type === 'slash') ctx.fillStyle = '#22a6b3';
+        else ctx.fillStyle = this.color;
+        
+        ctx.fill(); ctx.shadowBlur = 0; ctx.globalAlpha = 1.0;
+
+        // 상태바 UI 업데이트 (스킬바 + 궁극기바)
+        const barWidth = 70; const barHeight = 6;
+        const bx = this.x - barWidth / 2; const by = this.y - this.radius - 15;
+        
+        ctx.fillStyle = '#eee'; ctx.fillRect(bx, by, barWidth, barHeight);
+        ctx.fillStyle = (this.skillTimer >= this.skillCooldown) ? '#ff4757' : '#2ed573';
+        ctx.fillRect(bx, by, barWidth * Math.min(1, this.skillTimer / this.skillCooldown), barHeight);
+
+        // 궁극기 바 추가
+        let reqUlt = 4;
+        if (this.type === 'awaken' || this.type === 'sword') reqUlt = 5;
+        else if (this.type === 'void') reqUlt = 3;
+
+        const ultBarHeight = 4;
+        const uby = by + barHeight + 2;
+        ctx.fillStyle = '#eee'; ctx.fillRect(bx, uby, barWidth, ultBarHeight);
+        ctx.fillStyle = '#f1c40f';
+        ctx.fillRect(bx, uby, barWidth * Math.min(1, this.ultStack / reqUlt), ultBarHeight);
+
+        ctx.fillStyle = '#333'; ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(`Ult:${this.ultStack}/${reqUlt}`, this.x-15, this.y+5);
+    }
+
+    normalizeSpeed() {
+        if (this.type === 'dash' && (this.isDashing || this.dashUltActive)) return;
+        if (this.type === 'boxer' && this.boxerUltState !== 'READY') return;
+        if (this.frostSlowTimer > 0) return;
+        const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        const targetSpeed = BASE_SPEED;
+        if (currentSpeed !== 0) {
+            this.vx = (this.vx / currentSpeed) * targetSpeed;
+            this.vy = (this.vy / currentSpeed) * targetSpeed;
+        }
+    }
+
+    update() {
+        if (this.hp <= 0) return;
+        if (isTimeStopped && timeStopOwner !== this) return;
+        
+        if (this.collisionImmuneTimer > 0) this.collisionImmuneTimer--;
+        if (this.swordHitCooldown > 0) this.swordHitCooldown--;
+        if (this.knockbackTimer > 0) { this.knockbackTimer--; if (this.knockbackTimer <= 0) this.normalizeSpeed(); }
+        if (this.type === 'boxer' && this.boxerEvasionTimer > 0) this.boxerEvasionTimer--;
+        
+        // 대시 버그 수정 지속시간
+        if (this.type === 'dash' && this.isDashing) {
+            this.dashTimer--;
+            if (this.dashTimer <= 0) {
+                this.isDashing = false;
+                this.normalizeSpeed();
+            }
+        }
+
+        if (this.frostSlowTimer > 0) {
+            this.frostSlowTimer--;
+            if(this.frostSlowTimer === 0) this.normalizeSpeed();
+            else {
+                const cSpeed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+                if(cSpeed > BASE_SPEED * 0.5) { this.vx *= 0.9; this.vy *= 0.9; }
+            }
+        }
+        
+        if (this.type === 'ghost' && this.ghostPhaseTimer > 0) {
+            this.ghostPhaseTimer--;
+            if(this.ghostPhaseTimer === 0) this.collisionImmuneTimer = 0;
+        }
+
+        if (this.burnTicks > 0) {
+            this.burnTimer--;
+            if (this.burnTimer <= 0) {
+                this.hp = Math.max(0, this.hp - 5);
+                this.burnTicks--; this.burnTimer = 60;
+                triggerShake(3, 2);
+            }
+        }
+        
+        if (this.gravityCrushTimer > 0) {
+            this.gravityCrushTimer--;
+            this.hp = Math.max(0, this.hp - (5/60));
+            this.vy += 0.3;
+            if(this.gravityCrushTimer % 10 === 0) customEffects.push({ type: 'glitch', x: this.x, y: this.y, life: 5});
+        }
+        
+        if (this.isSoulExtracted) {
+            this.soulExtractTimer--;
+            if (this.soulExtractTimer <= 0) {
+                this.isSoulExtracted = false;
+                this.type = this.originalType;
+                const enemy = balls.find(b => b.team !== this.team);
+                if(enemy) enemy.isSilenced = false;
+            }
+        }
+        
+        const target = balls.find(b => b !== this);
+
+        // ==== 이동 및 벽 충돌 ====
+        if (!this.isChannelingUlt) {
+            this.x += this.vx; this.y += this.vy;
+            let hitWall = false;
+            if (this.x - this.radius < 0) { this.vx *= -1; this.x = this.radius; hitWall = true; }
+            else if (this.x + this.radius > canvas.width) { this.vx *= -1; this.x = canvas.width - this.radius; hitWall = true; }
+            if (this.y - this.radius < 0) { this.vy *= -1; this.y = this.radius; hitWall = true; }
+            else if (this.y + this.radius > 600) { this.vy *= -1; this.y = 600 - this.radius; hitWall = true; }
+        }
+
+        // ==== 스킬 차징 조건 ====
+        let canChargeSkill = true;
+        let isSkillActive = false;
+        if (this.type === 'dash' && (this.isDashing || this.dashUltActive)) isSkillActive = true;
+        if (this.type === 'slash' && this.slashUltActive) isSkillActive = true;
+        if (this.type === 'laser' && this.laserUltActive) isSkillActive = true;
+        if (this.type === 'ghost' && (this.ghostPhaseTimer > 0 || this.isSoulExtracted)) isSkillActive = true;
+        if (this.type === 'gravity' && this.gravityCrushTimer > 0) isSkillActive = true;
+        if (this.type === 'boxer' && this.boxerEvasionTimer > 0) canChargeSkill = false;
+        if (isSkillActive) canChargeSkill = false;
+        if (!isTimeStopped && !this.isChannelingUlt && canChargeSkill) this.skillTimer++;
+
+        // ==== 공격 및 스킬 로직 ====
+        if (target && target.hp > 0 && !isTimeStopped && !this.isSilenced) {
+            if (this.type === 'boxer') {
+                this.normalAttackTimer++;
+                if (this.normalAttackTimer >= 120) {
+                    this.normalAttackTimer = 0;
+                    const dist = Math.sqrt((target.x - this.x)**2 + (target.y - this.y)**2);
+                    if (dist <= 330) projectiles.push(new EvolvingYellowPunch(this.x, this.y, target, true, 0, 7.0, this.team));
+                }
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.skillTimer = 0; this.ultStack++;
+                    this.boxerEvasionTimer = 240;
+                }
+            }
+            else if (this.type === 'slash') {
+                this.normalAttackTimer++;
+                if (this.normalAttackTimer >= 180) {
+                    this.normalAttackTimer = 0;
+                    for (let i = 0; i < 3; i++) {
+                        setTimeout(() => {
+                            if (gameActive && target.hp > 0) {
+                                target.hp = Math.max(0, target.hp - 1.5);
+                                triggerShake(5, 3);
+                                customEffects.push({ type: 'imageSlash', x: target.x, y: target.y, angle: (i * Math.PI / 3) + 0.2, life: 15 });
+                            }
+                        }, i * 100);
+                    }
+                }
+                // 슬래시 스킬 버그 수정
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.skillTimer = 0; this.ultStack++;
+                    target.hp = Math.max(0, target.hp - 10);
+                    customEffects.push({ type: 'imageSlash', x: target.x, y: target.y, angle: Math.random() * Math.PI, life: 20 });
+                    triggerShake(8, 5);
+
+                    if (this.ultStack >= 4) {
+                        this.slashUltActive = true;
+                        isTimeStopped = true; timeStopOwner = this;
+                        this.slashUltTimer = 600; 
+                        this.slashUltAttackCount = 0; this.ultStack = 0;
+                    }
+                }
+            }
+            // 대시 스킬 버그 수정 (추가)
+            else if (this.type === 'dash') {
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.skillTimer = 0; this.ultStack++;
+                    this.isDashing = true;
+                    this.dashTimer = 20; 
+                    const angle = Math.atan2(target.y - this.y, target.x - this.x);
+                    this.vx = Math.cos(angle) * DASH_SPEED;
+                    this.vy = Math.sin(angle) * DASH_SPEED;
+                    
+                    if (this.ultStack >= 4) {
+                        this.ultStack = 0;
+                        this.dashUltActive = true;
+                        this.dashUltTimer = 120;
+                        triggerShake(15, 10);
+                    }
+                }
+            }
+            else if (this.type === 'laser') {
+                this.normalAttackTimer++;
+                if (this.normalAttackTimer >= 180) {
+                    projectiles.push(new NormalLaser(this.x, this.y, target.x, target.y, this.team, false));
+                    this.normalAttackTimer = 0;
+                }
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.ultStack++; this.skillTimer = 0;
+                    projectiles.push(new ChargingThickLaser(this.x, this.y, this.team, this));
+                }
+            }
+            else if (this.type === 'frost') {
+                this.normalAttackTimer++;
+                if (this.normalAttackTimer >= 150) {
+                    projectiles.push(new GiantIceShard(this.x, this.y, target.x, target.y, this.team));
+                    this.normalAttackTimer = 0;
+                }
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.skillTimer = 0; this.ultStack++;
+                    projectiles.push(new GiantIceShard(this.x, this.y, target.x, target.y, this.team));
+                    if (this.ultStack >= 4) {
+                        this.ultStack = 0;
+                        aoeEffects.push(new IceFloor(this.team));
+                        triggerShake(20, 15);
+                    }
+                }
+            }
+            else if (this.type === 'ghost') {
+                this.normalAttackTimer++;
+                if (this.normalAttackTimer >= 180) {
+                    projectiles.push(new GhostFire(this.x, this.y, this.team));
+                    this.normalAttackTimer = 0;
+                }
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.skillTimer = 0; this.ultStack++;
+                    this.ghostPhaseTimer = 300; 
+                    this.collisionImmuneTimer = 300;
+                    if (this.ultStack >= 4) {
+                        this.ultStack = 0;
+                        this.isSoulExtracted = true;
+                        this.soulExtractTimer = 900; 
+                        target.isSilenced = true;
+                        this.originalType = this.type;
+                        this.type = target.type; 
+                        triggerShake(20, 20);
+                        customEffects.push({ type: 'soulExtract', x: target.x, y: target.y, life: 60 });
+                    }
+                }
+            }
+            else if (this.type === 'gravity') {
+                this.normalAttackTimer++;
+                if (this.normalAttackTimer >= 150) {
+                    projectiles.push(new PurpleSphere(this.x, this.y, target.x, target.y, this.team));
+                    this.normalAttackTimer = 0;
+                }
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.skillTimer = 0; this.ultStack++;
+                    target.gravityCrushTimer = 240; 
+                    if (this.ultStack >= 4) {
+                        this.ultStack = 0;
+                        projectiles.push(new Meteor(this.x, target.x, target.y, this.team));
+                    }
+                }
+            }
+            // 타임 마스터 스킬 업데이트
+            else if (this.type === 'time') {
+                this.normalAttackTimer++;
+                if (this.normalAttackTimer >= 160) {
+                    projectiles.push(new ChronoShooter(this.x, this.y, target.x, target.y, this.team));
+                    this.normalAttackTimer = 0;
+                }
+                if (this.skillTimer >= this.skillCooldown) {
+                    this.skillTimer = 0; this.ultStack++;
+                    
+                    customEffects.push({ type: 'fullScreenGlitch', life: 30 });
+                    
+                    // 상대방의 위치 5초(300프레임) 뒤로
+                    let futureX = target.x + (target.vx * 300);
+                    let futureY = target.y + (target.vy * 300);
+                    target.x = Math.max(target.radius, Math.min(canvas.width - target.radius, futureX));
+                    target.y = Math.max(target.radius, Math.min(600 - target.radius, futureY));
+                    
+                    // 상대의 스킬, 자신의 평타 등 투사체를 모두 5초 뒤로 이동
+                    projectiles.forEach(p => {
+                        if (p.ownerTeam !== this.team || p instanceof ChronoShooter) {
+                            let speedX = 0; let speedY = 0;
+                            if (p.vx !== undefined && p.vy !== undefined) {
+                                speedX = p.vx; speedY = p.vy;
+                            } else if (p.speed !== undefined && p.angle !== undefined) {
+                                speedX = Math.cos(p.angle) * p.speed;
+                                speedY = Math.sin(p.angle) * p.speed;
+                            }
+                            p.x += speedX * 300;
+                            p.y += speedY * 300;
+                        }
+                    });
+
+                    triggerShake(10, 10);
+                    
+                    if (this.ultStack >= 4) {
+                        this.ultStack = 0; triggerShake(20, 15);
+                        target.hp = Math.max(0, target.hp - 120);
+                        for(let i=0; i<15; i++) {
+                            customEffects.push({ type: 'imageSlash', x: target.x + (Math.random()-0.5)*50, y: target.y + (Math.random()-0.5)*50, angle: Math.random()*Math.PI, life: 30 });
+                        }
+                    }
+                }
+            }
+        } 
+        
+        // 슬래시 궁극기 지속 처리
+        if (this.type === 'slash' && this.slashUltActive) {
+            this.slashUltTimer--;
+            if (this.slashUltTimer <= 0 || !target || target.hp <= 0) {
+                this.slashUltActive = false;
+                if (isTimeStopped && timeStopOwner === this) {
+                    isTimeStopped = false; timeStopOwner = null; 
+                }
+            }
+            if (this.slashUltActive && this.slashUltAttackCount < 50 && this.slashUltTimer % 12 === 0) {
+                if (target && target.hp > 0) {
+                    if (target.type === 'boxer' && target.boxerEvasionTimer > 0) {
+                        target.triggerTeleportEvasion(); 
+                    } else {
+                        target.hp = Math.max(0, target.hp - 2.3); 
+                        this.slashUltAttackCount++; triggerShake(6, 4);
+                        customEffects.push({ type: 'imageSlash', x: target.x, y: target.y, angle: Math.random() * Math.PI, life: 12 });
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =============== 충돌 처리 및 게임 루프 ==========
+function checkProjectileCollisions() {
+    projectiles.forEach(p => {
+        if (!p.active) return;
+        balls.forEach(ball => {
+            if (ball.hp <= 0 || ball.team === p.ownerTeam) return;
+            if (ball.type === 'ghost' && ball.ghostPhaseTimer > 0) return; 
+            const dist = Math.sqrt((ball.x - p.x)**2 + (ball.y - p.y)**2);
+            let hitRadius = p.radius || 15;
+            if (dist < ball.radius + hitRadius) {
+                ball.hp = Math.max(0, ball.hp - p.damage);
+                p.active = false; triggerShake(10, 7);
+                if (p instanceof GiantIceShard) {
+                    ball.vx *= 0.5; ball.vy *= 0.5;
+                    ball.frostSlowTimer = 180; 
+                }
+            }
+        });
+    });
+    projectiles = projectiles.filter(p => p.active);
+}
+
+function checkCollision(ball1, ball2) {
+    if (ball1.hp <= 0 || ball2.hp <= 0) return;
+    if (ball1.collisionImmuneTimer > 0 || ball2.collisionImmuneTimer > 0) return;
+    const dx = ball2.x - ball1.x; const dy = ball2.y - ball1.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    if (distance < ball1.radius + ball2.radius) {
+        const overlap = (ball1.radius + ball2.radius) - distance;
+        const nx = dx / distance; const ny = dy / distance;
+        ball1.x -= nx * overlap / 2; ball1.y -= ny * overlap / 2;
+        ball2.x += nx * overlap / 2; ball2.y += ny * overlap / 2;
+        const kx = ball1.vx - ball2.vx; const ky = ball1.vy - ball2.vy;
+        const p = nx * kx + ny * ky;
+        ball1.vx -= p * nx; ball1.vy -= p * ny;
+        ball2.vx += p * nx; ball2.vy += p * ny;
+        ball1.collisionImmuneTimer = 15;
+        ball2.collisionImmuneTimer = 15;
+
+        // 공 충돌 감속 버그 수정: 충돌 후 각 공을 다시 정규속도로 복원
+        ball1.normalizeSpeed();
+        ball2.normalizeSpeed();
+    }
+}
+
+function drawUI() {
+    ctx.strokeStyle = '#ddd'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(0, 600); ctx.lineTo(canvas.width, 600);
+    ctx.stroke();
+    const redBall = balls.find(b => b.team === 'red');
+    const blueBall = balls.find(b => b.team === 'blue');
+    
+    if(redBall) {
+        ctx.fillStyle = '#222'; ctx.font = 'bold 16px sans-serif';
+        ctx.fillText(`RED [${redBall.type.toUpperCase()}] HP: ${redBall.hp.toFixed(1)}`, 30, 635);
+        ctx.fillStyle = '#eee'; ctx.fillRect(30, 648, 220, 18);
+        ctx.fillStyle = teamColors.red; ctx.fillRect(30, 648, (redBall.hp / redBall.maxHp) * 220, 18);
+    }
+    
+    if(blueBall) {
+        ctx.fillStyle = '#222'; ctx.textAlign = 'right';
+        ctx.fillText(`BLUE [${blueBall.type.toUpperCase()}] HP: ${blueBall.hp.toFixed(1)}`, canvas.width - 30, 635);
+        ctx.textAlign = 'left'; ctx.fillStyle = '#eee';
+        ctx.fillRect(canvas.width - 250, 648, 220, 18);
+        ctx.fillStyle = teamColors.blue; ctx.fillRect(canvas.width - 250, 648, (blueBall.hp / blueBall.maxHp) * 220, 18);
+    }
+    
+    if ((redBall && redBall.hp <= 0) || (blueBall && blueBall.hp <= 0)) {
+        gameActive = false;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; ctx.fillRect(0, 0, canvas.width, 600);
+        ctx.font = 'bold 46px sans-serif'; ctx.textAlign = 'center';
+        if (redBall.hp <= 0) { ctx.fillStyle = teamColors.blue; ctx.fillText('블루팀 최종 승리!', canvas.width / 2, 280); }
+        else { ctx.fillStyle = teamColors.red; ctx.fillText('레드팀 최종 승리!', canvas.width / 2, 280); }
+        ctx.textAlign = 'left'; menuOverlay.style.display = 'flex';
+        startBtn.innerText = '다시 시작';
+    }
+}
+
+function startGame() {
+    const redType = document.getElementById('redCharSelect').value;
+    const blueType = document.getElementById('blueCharSelect').value;
+    balls = [new Ball(150, 300, teamColors.red, 'red', redType), new Ball(450, 300, teamColors.blue, 'blue', blueType) ];
+    projectiles = []; blackholes = []; aoeEffects = [];
+    customEffects = [];
+    isTimeStopped = false; timeStopOwner = null;
+    freezeCooldownTimer = 0;
+    gameActive = true; menuOverlay.style.display = 'none';
+}
+
+function animate() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    
+    if (shakeDuration > 0) {
+        ctx.translate((Math.random()-0.5)*2*shakeIntensity, (Math.random()-0.5)*2*shakeIntensity);
+    }
+    shakeDuration--;
+    
+    if (gameActive) {
+        if (freezeFrames > 0) freezeFrames--;
+        else {
+            checkCollision(balls[0], balls[1]);
+            balls.forEach(ball => ball.update());
+            aoeEffects.forEach(aoe => aoe.update());
+            projectiles.forEach(p => { if (!isTimeStopped || (timeStopOwner && p.ownerTeam === timeStopOwner.team)) p.update(); });
+        }
+        aoeEffects = aoeEffects.filter(aoe => aoe.active);
+        checkProjectileCollisions();
+    }
+    
+    if (isTimeStopped) {
+        ctx.save(); ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'; ctx.fillRect(0, 0, canvas.width, 600); ctx.restore();
+    }
+    
+    aoeEffects.forEach(aoe => aoe.draw());
+    projectiles.forEach(p => p.draw());
+    balls.forEach(ball => ball.draw());
+    
+    customEffects.forEach(eff => {
+        eff.life--;
+        if (eff.type === 'imageSlash') {
+            ctx.save(); ctx.translate(eff.x, eff.y); ctx.rotate(eff.angle);
+            ctx.strokeStyle = 'rgba(34, 166, 179, ' + (eff.life / 15) + ')'; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(-150, 0); ctx.lineTo(150, 0); ctx.stroke(); ctx.restore();
+        } else if (eff.type === 'soulExtract') {
+            ctx.save(); ctx.fillStyle = 'rgba(108, 92, 231, ' + (eff.life / 60) + ')';
+            ctx.beginPath(); ctx.arc(eff.x, eff.y - (60 - eff.life)*2, 30, 0, Math.PI*2); ctx.fill(); ctx.restore();
+        } else if (eff.type === 'glitch') {
+            ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.8)';
+            ctx.fillRect(eff.x - 30 + Math.random()*20, eff.y - 30 + Math.random()*20, Math.random()*60, Math.random()*10);
+            ctx.restore();
+        } else if (eff.type === 'fullScreenGlitch') {
+            ctx.save();
+            ctx.fillStyle = `rgba(0, 0, 0, 0.15)`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            for(let i=0; i<15; i++) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${Math.random() * 0.6})`;
+                ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, Math.random() * canvas.width, Math.random() * 15);
+            }
+            ctx.restore();
+        }
+    });
+    
+    customEffects = customEffects.filter(eff => eff.life > 0);
+    if (balls.length > 0) drawUI();
+    ctx.restore();
+    requestAnimationFrame(animate);
+}
+
+animate();
+</script>
+</body>
+</html>
